@@ -13,6 +13,9 @@ public final class RustEngine {
 
     public static native String nativeVersion();
     public static native String nativeDownload(String url, String destinationPath);
+    public static native String nativeTelegramRequestCode(String phone, String apiId, String apiHash, String savedSession);
+    public static native String nativeTelegramSignIn(String code, String twoFactorPassword);
+    public static native String nativeTelegramCheck(String apiId, String savedSession);
 
     public static String version() {
         return nativeVersion();
