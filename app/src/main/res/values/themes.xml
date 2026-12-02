@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MzikiMovieGame" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#6C63FF</item>
-        <item name="colorPrimaryContainer">#6C63FF</item>
-        <item name="android:statusBarColor">#1A1A2E</item>
-        <item name="android:navigationBarColor">#0F0F1A</item>
-        <item name="android:windowBackground">#1A1A2E</item>
+    <!-- Use the platform theme so the APK does not depend on an undeclared
+         Material Components library just to compile its base theme. -->
+    <style name="Theme.MzikiMovieGame" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FFD21F</item>
+        <item name="android:statusBarColor">#071426</item>
+        <item name="android:navigationBarColor">#071426</item>
+        <item name="android:windowBackground">#071426</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>
