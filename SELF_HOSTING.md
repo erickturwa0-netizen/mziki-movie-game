@@ -22,7 +22,7 @@ This stack runs on your own Linux Mint PC or Docker-capable home server. Floot i
 7. Admin API docs: `http://localhost:8080/docs`. Sign in at `POST /auth/login`.
 
 ## API endpoints
-- `GET /health`
+- `GET /admin-panel` (responsive web Admin Panel)\n- `GET /health`
 - `POST /auth/login`
 - `GET /media?media_type=movie|series|music|game`
 - `POST /admin/media` (Bearer token)
