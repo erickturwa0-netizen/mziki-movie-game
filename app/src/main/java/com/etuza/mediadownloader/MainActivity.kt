@@ -1,6 +1,7 @@
 package com.etuza.mediadownloader
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +29,8 @@ class MainActivity : Activity() {
         private const val BLUE = 0xFF1769D2.toInt()
         private const val YELLOW = 0xFFFFD21F.toInt()
         private const val MUTED = 0xFF9FB3CC.toInt()
+        private const val CATALOG_URL = "https://raw.githubusercontent.com/erickturwa0-netizen/mziki-movie-game/etuzamedia-rust/catalog.json"
+        private const val CATALOG_EDITOR_URL = "https://github.com/erickturwa0-netizen/mziki-movie-game/edit/etuzamedia-rust/catalog.json"
         init { System.loadLibrary("etuza_engine") }
     }
 
@@ -39,6 +44,7 @@ class MainActivity : Activity() {
     private val externalCategories = listOf("All", "Movies", "Series", "Games")
 
     private external fun nativeValidateTelegramLink(link: String): Boolean
+    private external fun nativeParseTelegramEmbedHtml(html: String): String
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,24 +133,32 @@ class MainActivity : Activity() {
 
         val settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         apiInput = EditText(this).apply {
-            hint = "Admin backend URL (https://...)"; setSingleLine(true)
+            hint = "Public catalogue URL (https://...)"; setSingleLine(true)
             setTextColor(Color.WHITE); setHintTextColor(MUTED); textSize = 12f
-            setText(prefs.getString("api", "") ?: "")
+            setText(prefs.getString("catalog", CATALOG_URL) ?: CATALOG_URL)
             background = rounded(PANEL, 10); setPadding(dp(12), 0, dp(12), 0)
         }
         settings.addView(apiInput, LinearLayout.LayoutParams(-1, dp(44)))
         settings.addView(Button(this).apply {
-            text = "CONNECT & REFRESH"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            text = "REFRESH CATALOGUE"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(NAVY); background = rounded(YELLOW, 10)
             setOnClickListener {
-                val base = apiInput.text.toString().trim().trimEnd('/')
-                if (!base.startsWith("https://")) { status.text = "Backend URL lazima ianze na https://"; return@setOnClickListener }
-                prefs.edit().putString("api", base).apply(); fetchMedia(base)
+                val url = apiInput.text.toString().trim()
+                if (!url.startsWith("https://")) { status.text = "Catalogue URL lazima ianze na https://"; return@setOnClickListener }
+                prefs.edit().putString("catalog", url).apply(); fetchMedia(url)
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
+        settings.addView(Button(this).apply {
+            text = "ADMIN: EDIT PUBLIC CATALOGUE"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); background = rounded(BLUE, 10)
+            setOnClickListener {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL))) }
+                catch (_: Exception) { status.text = "Imeshindikana kufungua GitHub editor." }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7) })
         root.addView(settings, matchWrap())
         setContentView(root)
-        if (!apiInput.text.isNullOrBlank()) fetchMedia(apiInput.text.toString().trim().trimEnd('/'))
+        if (!apiInput.text.isNullOrBlank()) fetchMedia(apiInput.text.toString().trim())
     }
 
     private fun rebuildNav(nav: LinearLayout) {
@@ -168,8 +182,8 @@ class MainActivity : Activity() {
                 val response = http.newCall(Request.Builder().url("$base/api/public/media").build()).execute()
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                media = JSONArray(body)
-                runOnUiThread { renderMedia(); status.text = if (media.length() == 0) "Bado hakuna media zilizochapishwa." else "Media ${media.length()} zimepatikana." }
+                media = if (body.trim().startsWith("[")) JSONArray(body) else (JSONObject(body).optJSONArray("items") ?: JSONArray())
+                runOnUiThread { renderMedia(); status.text = if (media.length() == 0) "Catalogue haina media bado." else "Media ${media.length()} zimepatikana." }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Imeshindikana kupakia: ${e.message}. Hakikisha backend API iko live." }
             }
@@ -199,9 +213,10 @@ class MainActivity : Activity() {
             return
         }
         filtered.forEachIndexed { index, item ->
-            val id = item.optString("id")
             val name = item.optString("title", item.optString("name", "Media ${index + 1}"))
             val category = item.optString("category", item.optString("type", "MOVIE")).uppercase()
+            val telegramLink = item.optString("telegram_url", item.optString("url", ""))
+            val directUrl = item.optString("download_url", item.optString("media_url", ""))
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(12, 12, 12, 12); background = rounded(PANEL, 15)
@@ -221,12 +236,15 @@ class MainActivity : Activity() {
             actions.addView(Button(this).apply {
                 text = "▶ PLAY"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(NAVY); background = rounded(YELLOW, 9)
-                setOnClickListener { openMedia("${apiInput.text.toString().trim().trimEnd('/')}/api/public/media/$id/stream") }
+                setOnClickListener { openMedia(telegramLink) }
             }, LinearLayout.LayoutParams(0, dp(40), 1f))
             actions.addView(Button(this).apply {
                 text = "↓ SAVE"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE); background = rounded(BLUE, 9)
-                setOnClickListener { downloadMedia("${apiInput.text.toString().trim().trimEnd('/')}/api/public/media/$id/stream", name) }
+                setOnClickListener {
+                    if (directUrl.startsWith("https://")) downloadMedia(directUrl, name)
+                    else resolveTelegramDownload(telegramLink, name)
+                }
             }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(6) })
             info.addView(actions, matchWrap())
             card.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
@@ -234,9 +252,69 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun telegramEmbedUrl(raw: String): String {
+        val link = raw.trim()
+        return if (link.contains("?")) "$link&embed=1" else "$link?embed=1"
+    }
+
     private fun openMedia(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (_: Exception) { status.text = "Hakuna video player iliyopatikana." }
+        if (!nativeValidateTelegramLink(url)) {
+            status.text = "Link si post ya Telegram public channel."
+            return
+        }
+        try {
+            val player = WebView(this).apply {
+                setBackgroundColor(NAVY)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = true
+                webViewClient = WebViewClient()
+                loadUrl(telegramEmbedUrl(url))
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("ETUZA PLAYER")
+                .setView(player)
+                .setPositiveButton("CLOSE", null)
+                .create()
+            dialog.setOnDismissListener { player.stopLoading(); player.destroy() }
+            dialog.show()
+            dialog.window?.setLayout(-1, dp(560))
+        } catch (e: Exception) {
+            status.text = "Imeshindikana kufungua player: ${e.message}"
+        }
+    }
+
+    private fun resolveTelegramDownload(postUrl: String, title: String) {
+        if (!nativeValidateTelegramLink(postUrl)) {
+            status.text = "Link si post ya Telegram public channel."
+            return
+        }
+        status.text = "Inakagua kama Telegram imetoa direct video file..."
+        Thread {
+            try {
+                val response = http.newCall(
+                    Request.Builder()
+                        .url(telegramEmbedUrl(postUrl))
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36")
+                        .build()
+                ).execute()
+                val html = response.use {
+                    if (!it.isSuccessful) throw Exception("Telegram HTTP ${it.code}")
+                    it.body?.string().orEmpty()
+                }
+                val parsed = JSONObject(nativeParseTelegramEmbedHtml(html))
+                val direct = parsed.optString("video_url", "")
+                runOnUiThread {
+                    if (direct.startsWith("https://")) {
+                        downloadMedia(direct, title)
+                    } else {
+                        status.text = "Telegram haijaonyesha direct MP4 kwa post hii. Fungua ▶ PLAY; download ya aina hii haiwezi kuthibitishwa."
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Imeshindikana kuchunguza media: ${e.message}" }
+            }
+        }.start()
     }
 
     private fun downloadMedia(url: String, title: String) {
