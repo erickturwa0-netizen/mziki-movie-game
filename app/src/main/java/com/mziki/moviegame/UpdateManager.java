@@ -40,6 +40,7 @@ public final class UpdateManager {
                     if(assets!=null)for(int i=0;i<assets.length();i++){JSONObject a=assets.getJSONObject(i);if(a.optString("name","").toLowerCase().endsWith(".apk")){apkUrl=a.optString("browser_download_url",null);break;}}
                     if(apkUrl==null||apkUrl.isEmpty())throw new Exception("APK asset missing");
                     String finalUrl=apkUrl;
+                    activity.getSharedPreferences(PREFS,0).edit().putString("latest_update_url",finalUrl).putString("latest_update_version",latest).apply();
                     activity.runOnUiThread(()->{
                         if(activity.isFinishing())return;
                         postNotification(activity,"ETUZA update available","Version "+latest+" is ready. Open ETUZA to download and install.",MainActivity.ACTION_SHOW_UPDATE);
@@ -55,7 +56,8 @@ public final class UpdateManager {
           .setNegativeButton("Later",null).setPositiveButton("DOWNLOAD", (d,w)->download(a,url,version)).show();
     }
     public static void showLatestUpdate(Activity a){
-        String url=a.getIntent().getStringExtra("update_url"),version=a.getIntent().getStringExtra("update_version");
+        android.content.SharedPreferences p=a.getSharedPreferences(PREFS,0);
+        String url=p.getString("latest_update_url",null),version=p.getString("latest_update_version","new version");
         if(url!=null&&!url.isEmpty())showUpdateDialog(a,url,version==null?"new version":version);
     }
     private static void download(Activity a,String url,String version){
