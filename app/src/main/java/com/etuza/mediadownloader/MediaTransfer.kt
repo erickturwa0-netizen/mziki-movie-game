@@ -25,11 +25,13 @@ object MediaTransfer {
                 val base = title.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_', '.').take(70).ifBlank { "etuza_media" }
                 val target = File(dir, if (base.endsWith(".mp4", true)) base else "$base.mp4")
                 val part = File(dir, target.name + ".part")
+                val database = EtuzaDatabase.get(context)
                 val meta = File(dir, target.name + ".url")
                 if (meta.exists() && meta.readText() != url) { part.delete(); meta.delete() }
                 var offset = if (part.exists()) part.length() else 0L
                 val request = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 ETUZA Media Downloader")
                 if (offset > 0) request.header("Range", "bytes=$offset-")
+                database.recordDownload(title, url, target.absolutePath, offset, -1L, "downloading")
                 status(if (offset > 0) "Inaendelea download kutoka ${offset / 1024} KB..." else "Download inaanza...")
                 client.newCall(request.build()).execute().use { response ->
                     if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
@@ -45,15 +47,20 @@ object MediaTransfer {
                                 if (count == -1) break
                                 out.write(buffer, 0, count)
                                 total += count
-                                if (total % (2L * 1024 * 1024) < count) status("Inapakua... ${total / (1024 * 1024)} MB")
+                                if (total % (2L * 1024 * 1024) < count) {
+                                    database.recordDownload(title, url, target.absolutePath, total, body.contentLength(), "downloading")
+                                    status("Inapakua... ${total / (1024 * 1024)} MB")
+                                }
                             }
                             out.flush()
                     }
                 }
                 if (!part.renameTo(target)) { target.delete(); if (!part.renameTo(target)) throw Exception("Imeshindwa kuhifadhi faili") }
                 meta.delete()
+                database.recordDownload(title, url, target.absolutePath, target.length(), target.length(), "completed")
                 status("Download imekamilika: ${target.name}")
             } catch (e: Exception) {
+                try { EtuzaDatabase.get(context).recordDownload(title, url, File(context.getExternalFilesDir(null), "ETUZA/Media/${title}.mp4").absolutePath, 0L, -1L, "paused_or_failed") } catch (_: Exception) { }
                 status("Download imesimama; bonyeza SAVE tena kuendelea. ${e.message}")
             }
         }.start()
