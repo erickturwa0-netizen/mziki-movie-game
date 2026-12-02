@@ -6,6 +6,10 @@ android {
     namespace = "com.mziki.moviegame"
     compileSdk = 34
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.mziki.moviegame"
         minSdk = 24
