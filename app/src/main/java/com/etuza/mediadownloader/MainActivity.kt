@@ -158,6 +158,11 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE); background = rounded(BLUE, 10)
             setOnClickListener { showAdminDialog() }
         }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7) })
+        settings.addView(Button(this).apply {
+            text = "LOCAL HTTP STREAMING"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); background = rounded(0xFF16805D.toInt(), 10)
+            setOnClickListener { showLocalStreams() }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
         root.addView(settings, matchWrap())
         setContentView(pageScroll)
         if (!apiInput.text.isNullOrBlank()) fetchMedia(apiInput.text.toString().trim())
@@ -364,13 +369,31 @@ class MainActivity : Activity() {
     }
 
     private fun downloadMedia(url: String, title: String) {
-        try {
-            val req = DownloadManager.Request(Uri.parse(url)).setTitle(title).setDescription("ETUZA Media Downloader")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(title))
-            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            status.text = "Download imeanzishwa."
-        } catch (e: Exception) { status.text = "Download error: ${e.message}" }
+        if (!url.startsWith("https://")) { status.text = "Direct HTTPS media URL haipo."; return }
+        MediaTransfer.download(this, url, title) { message -> runOnUiThread { status.text = message } }
+    }
+
+    private fun showLocalStreams() {
+        MediaTransfer.startServer(this)
+        val files = MediaTransfer.files(this)
+        if (files.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("ETUZA LOCAL STREAM")
+                .setMessage("Bado hakuna faili lililokamilika. Pakua media kwanza; download ikikatika bonyeza SAVE tena ili iendelee.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = files.map { "${it.name}  •  ${it.length() / (1024 * 1024)} MB" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Chagua media ya ku-stream kupitia HTTP local")
+            .setItems(labels) { _, which ->
+                val url = MediaTransfer.urlFor(files[which])
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, url)
+                }
+                status.text = "Local stream: $url"
+                startActivity(Intent.createChooser(send, "Tuma URL kwa VLC / MPV"))
+            }
+            .setNegativeButton("CLOSE", null).show()
     }
 
     private fun safeName(value: String): String {
