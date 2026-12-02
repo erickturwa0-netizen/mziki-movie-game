@@ -1,37 +1,40 @@
-name: Build Android APK
-
+name: Build ETUZA Media Downloader APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
-
+    branches: [ etuzamedia-rust ]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Install Rust targets and cargo-ndk
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --locked
+      - name: Build Rust Android libraries
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -o app/src/main/jniLibs build --release
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-
-      - name: Create Gradle Wrapper
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build release APK
         run: |
           gradle wrapper --gradle-version 8.7
           chmod +x ./gradlew
-
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          ./gradlew assembleRelease --stacktrace
+      - uses: actions/upload-artifact@v4
         with:
-          name: app-release-apk
+          name: etuza-media-downloader-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 14

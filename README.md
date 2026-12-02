@@ -1,33 +1,12 @@
-# Mziki · Movie · Game
+# ETUZA MEDIA DOWNLOADER
 
-Native **Android (Java)** app with 3 tabs:
+Android client with a Rust native validation engine. The Android UI is Kotlin; Rust is built as an Android shared library and loaded through JNI.
 
-| Tab | Data Source |
-|-----|-------------|
-| **Mziki** | iTunes Search API (Afrobeats) |
-| **Movie** | TVMaze API |
-| **Game** | FreeToGame API |
+## Backend contract
+Configure the HTTPS backend URL in the app. It expects:
+- GET /api/public/media -> JSON array of published media objects with id and title (or name).
+- GET /api/public/media/{id}/stream -> authorized media stream; the backend should support HTTP Range.
 
-## Language
-**100% Java** (no Kotlin)
+The backend must authenticate the administrator's Telegram session securely and only publish media the administrator is authorized to distribute. Telegram API credentials and session secrets must never be embedded in the APK.
 
-## Build APK (GitHub Actions)
-
-1. Open **Actions** tab → **Build Android APK**
-2. Click **Run workflow**
-3. Wait ~5–8 minutes
-4. Download artifact `app-release-apk`
-
-## Local build
-
-```bash
-./gradlew assembleRelease
-# APK: app/build/outputs/apk/release/app-release-unsigned.apk
-```
-
-## Tech
-- Java 17
-- Material Design 3 (Bottom Navigation)
-- OkHttp + org.json
-- Glide (images)
-- minSdk 24 · targetSdk 34
+This APK client requires a deployed backend implementing the contract above. Building the APK does not deploy or authenticate the Telegram backend.
