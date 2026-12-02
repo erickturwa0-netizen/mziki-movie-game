@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.text.InputType
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.view.Gravity
@@ -21,6 +22,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import android.util.Base64
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
@@ -31,7 +35,8 @@ class MainActivity : Activity() {
         private const val YELLOW = 0xFFFFD21F.toInt()
         private const val MUTED = 0xFF9FB3CC.toInt()
         private const val CATALOG_URL = "https://raw.githubusercontent.com/erickturwa0-netizen/mziki-movie-game/etuzamedia-rust/catalog.json"
-        private const val CATALOG_EDITOR_URL = "https://github.com/erickturwa0-netizen/mziki-movie-game/edit/etuzamedia-rust/catalog.json"
+        private const val GITHUB_CONTENTS_API = "https://api.github.com/repos/erickturwa0-netizen/mziki-movie-game/contents/catalog.json"
+        private const val CATALOG_BRANCH = "etuzamedia-rust"
         init { System.loadLibrary("etuza_engine") }
     }
 
@@ -172,47 +177,153 @@ class MainActivity : Activity() {
     }
 
     private fun showAdminDialog() {
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
         fun field(hintText: String): EditText {
-            val input = EditText(this).apply { hint = hintText; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(MUTED); textSize = 14f; background = rounded(PANEL, 10); setPadding(dp(12), 0, dp(12), 0) }
+            val input = EditText(this).apply {
+                hint = hintText
+                setSingleLine(true)
+                setTextColor(Color.WHITE)
+                setHintTextColor(MUTED)
+                textSize = 14f
+                background = rounded(PANEL, 10)
+                setPadding(dp(12), 0, dp(12), 0)
+            }
             form.addView(input, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
             return input
         }
-        form.addView(TextView(this).apply { text = "ONGEZA MEDIA KWENYE ETUZA"; setTextColor(YELLOW); textSize = 18f; typeface = Typeface.DEFAULT_BOLD })
+
+        form.addView(TextView(this).apply {
+            text = "ONGEZA MEDIA KWENYE ETUZA"
+            setTextColor(YELLOW)
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+        })
         val title = field("Jina la movie / series / game")
         val link = field("Telegram public post link")
         val category = field("Category: Movies, Series au Games")
         category.setText("Movies")
         val poster = field("Poster URL (optional)")
+        val token = field("GitHub fine-grained token (weka mara moja)")
+        token.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+
+        form.addView(TextView(this).apply {
+            text = "Token inahifadhiwa kwa usimbaji kwenye simu hii. Ruhusa inayohitajika: repository hii pekee → Contents: Read and write."
+            textSize = 11f
+            setTextColor(MUTED)
+            setPadding(2, 0, 2, dp(6))
+        })
+
         AlertDialog.Builder(this).setTitle("ETUZA ADMIN").setView(form)
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("GENERATE PUBLISH DATA") { _, _ ->
+            .setPositiveButton("PUBLISH") { _, _ ->
                 val name = title.text.toString().trim()
                 val telegram = link.text.toString().trim()
                 val type = category.text.toString().trim().ifBlank { "Movies" }
                 val cover = poster.text.toString().trim()
-                if (name.isBlank() || !nativeValidateTelegramLink(telegram)) { status.text = "Weka jina na Telegram public post link sahihi."; return@setPositiveButton }
-                val item = JSONObject().put("title", name).put("category", type).put("telegram_url", telegram)
+                val enteredToken = token.text.toString().trim()
+                val adminToken = enteredToken.ifBlank { AdminTokenVault.load(this@MainActivity).orEmpty() }
+
+                if (name.isBlank() || !nativeValidateTelegramLink(telegram)) {
+                    status.text = "Weka jina na Telegram public post link sahihi."
+                    return@setPositiveButton
+                }
+                if (adminToken.isBlank()) {
+                    status.text = "Weka GitHub fine-grained token mara ya kwanza ili kuunganisha admin."
+                    return@setPositiveButton
+                }
+
+                val item = JSONObject()
+                    .put("title", name)
+                    .put("category", type)
+                    .put("telegram_url", telegram)
                 if (cover.startsWith("https://")) item.put("poster_url", cover)
-                status.text = "Inasoma catalogue ya sasa ili kuongeza media bila kufuta zilizopo..."
-                Thread {
-                    try {
-                        val response = http.newCall(Request.Builder().url(CATALOG_URL).build()).execute()
-                        val body = response.use { if (!it.isSuccessful) throw Exception("Catalogue HTTP ${it.code}"); it.body?.string().orEmpty() }
-                        val catalog = JSONObject(body)
-                        val items = catalog.optJSONArray("items") ?: JSONArray()
-                        items.put(item)
-                        catalog.put("version", 1).put("items", items)
-                        val payload = catalog.toString(2)
-                        runOnUiThread {
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ETUZA catalogue JSON", payload))
-                            status.text = "Taarifa mpya imeongezwa kwenye JSON na kunakiliwa. Bandika kwenye catalog.json ya GitHub, kisha Save changes."
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL)))
-                        }
-                    } catch (e: Exception) { runOnUiThread { status.text = "Imeshindwa kusoma catalogue: ${e.message}" } }
-                }.start()
+
+                publishCatalogueItem(item, adminToken, enteredToken.isNotBlank())
             }.show()
+    }
+
+    private fun publishCatalogueItem(item: JSONObject, adminToken: String, saveTokenAfterSuccess: Boolean) {
+        status.text = "Inachapisha media moja kwa moja kwenye ETUZA catalogue..."
+        Thread {
+            try {
+                val headers = Request.Builder()
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $adminToken")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .header("User-Agent", "ETUZA-Media-Downloader")
+
+                val getRequest = headers
+                    .url("$GITHUB_CONTENTS_API?ref=$CATALOG_BRANCH")
+                    .get()
+                    .build()
+                val currentText = http.newCall(getRequest).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw Exception("GitHub API HTTP ${response.code}: ${body.take(140)}")
+                    }
+                    body
+                }
+                val currentFile = JSONObject(currentText)
+                val blobSha = currentFile.optString("sha")
+                if (blobSha.isBlank()) throw Exception("GitHub haikurudisha SHA ya catalog.json.")
+
+                val encodedCurrent = currentFile.optString("content").replace(Regex("\\s"), "")
+                if (encodedCurrent.isBlank()) throw Exception("GitHub imerudisha catalogue tupu.")
+                val currentBytes = Base64.decode(encodedCurrent, Base64.DEFAULT)
+                val currentCatalog = JSONObject(String(currentBytes, Charsets.UTF_8))
+                val items = currentCatalog.optJSONArray("items") ?: JSONArray()
+                items.put(item)
+                currentCatalog.put("version", currentCatalog.optInt("version", 1))
+                    .put("items", items)
+
+                val payload = currentCatalog.toString(2)
+                val update = JSONObject()
+                    .put("message", "ETUZA: publish media - ${item.optString("title")}")
+                    .put("content", Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+                    .put("sha", blobSha)
+                    .put("branch", CATALOG_BRANCH)
+
+                val putRequest = Request.Builder()
+                    .url(GITHUB_CONTENTS_API)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("Authorization", "Bearer $adminToken")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .header("User-Agent", "ETUZA-Media-Downloader")
+                    .put(update.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                val publishedText = http.newCall(putRequest).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        throw Exception("Publish imekataliwa (HTTP ${response.code}): ${body.take(180)}")
+                    }
+                    body
+                }
+                val commitSha = JSONObject(publishedText)
+                    .optJSONObject("commit")?.optString("sha").orEmpty()
+
+                runOnUiThread {
+                    if (saveTokenAfterSuccess) {
+                        try {
+                            AdminTokenVault.save(this@MainActivity, adminToken)
+                        } catch (e: Exception) {
+                            status.text = "Media imechapishwa, lakini token haikuweza kuhifadhiwa salama: ${e.message}"
+                            fetchMedia(CATALOG_URL)
+                            return@runOnUiThread
+                        }
+                    }
+                    status.text = "PUBLISHED ✓ ${item.optString("title")} imeongezwa. ${if (commitSha.isNotBlank()) "Commit: ${commitSha.take(7)}" else ""}"
+                    fetchMedia(CATALOG_URL)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Publish imeshindikana: ${e.message}. Hakiki token na ruhusa ya Contents: Read and write."
+                }
+            }
+        }.start()
     }
 
     private fun rebuildNav(nav: LinearLayout) {
