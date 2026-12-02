@@ -124,7 +124,7 @@ class MainActivity : Activity() {
         navScroll.addView(nav)
         root.addView(navScroll, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(12) })
 
-        status = TextView(this).apply { text = "Weka backend URL ili subiri media."; textSize = 12f; setTextColor(YELLOW); setPadding(2, 4, 2, 8) }
+        status = TextView(this).apply { text = "Inapakia public catalogue..."; textSize = 12f; setTextColor(YELLOW); setPadding(2, 4, 2, 8) }
         root.addView(status, matchWrap())
 
         val scroll = ScrollView(this).apply { isFillViewport = true }
@@ -180,13 +180,13 @@ class MainActivity : Activity() {
         status.text = "Inatafuta media..."
         Thread {
             try {
-                val response = http.newCall(Request.Builder().url("$base/api/public/media").build()).execute()
+                val response = http.newCall(Request.Builder().url(base).build()).execute()
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
                 media = if (body.trim().startsWith("[")) JSONArray(body) else (JSONObject(body).optJSONArray("items") ?: JSONArray())
                 runOnUiThread { renderMedia(); status.text = if (media.length() == 0) "Catalogue haina media bado." else "Media ${media.length()} zimepatikana." }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Imeshindikana kupakia: ${e.message}. Hakikisha backend API iko live." }
+                runOnUiThread { status.text = "Imeshindikana kupakia: ${e.message}. Hakikisha catalogue URL inafunguka na kurudisha JSON." }
             }
         }.start()
     }

@@ -43,21 +43,30 @@ fn extract_video_url(html: &str) -> String {
             let end = start + end_rel;
             let tag_html = &html[start..=end];
             let tag_lower = &lower[start..=end];
-            if let Some(src_pos) = tag_lower.find("src") {
-                let after = &tag_html[src_pos + 3..];
-                if let Some(eq) = after.find('=') {
-                    let value = after[eq + 1..].trim_start();
-                    let quote = value.chars().next().unwrap_or('"');
-                    if quote == '"' || quote == '\'' {
-                        if let Some(close) = value[1..].find(quote) {
-                            let candidate = decode_html_entities(&value[1..1 + close]);
-                            if candidate.starts_with("https://") {
-                                return candidate;
+            let is_video = tag == "<video"
+                || tag_lower.contains("type=\"video/")
+                || tag_lower.contains("type='video/");
+            if is_video {
+                if let Some(src_pos) = tag_lower.find("src") {
+                    let after = &tag_html[src_pos + 3..];
+                    if let Some(eq) = after.find('=') {
+                        let value = after[eq + 1..].trim_start();
+                        if value.len() > 1 {
+                            let quote = value.chars().next().unwrap_or('"');
+                            if quote == '"' || quote == '\'' {
+                                if let Some(close) = value[1..].find(quote) {
+                                    let candidate = decode_html_entities(&value[1..1 + close]);
+                                    if candidate.starts_with("https://") {
+                                        return candidate;
+                                    }
+                                }
+                            } else {
+                                let candidate = value.split_whitespace().next().unwrap_or("").trim_end_matches('/');
+                                if candidate.starts_with("https://") {
+                                    return decode_html_entities(candidate);
+                                }
                             }
                         }
-                    } else {
-                        let candidate = value.split_whitespace().next().unwrap_or("").trim_end_matches('/');
-                        if candidate.starts_with("https://") { return decode_html_entities(candidate); }
                     }
                 }
             }
