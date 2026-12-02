@@ -163,6 +163,7 @@ public final class UpdateManager {
     }
 
     private static void install(Activity activity, Uri apk) {
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(DOWNLOAD_ID).apply();
         Intent intent = new Intent(Intent.ACTION_VIEW);
         intent.setDataAndType(apk, "application/vnd.android.package-archive");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
