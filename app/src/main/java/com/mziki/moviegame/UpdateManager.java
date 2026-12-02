@@ -43,7 +43,7 @@ public final class UpdateManager {
                     activity.getSharedPreferences(PREFS,0).edit().putString("latest_update_url",finalUrl).putString("latest_update_version",latest).apply();
                     activity.runOnUiThread(()->{
                         if(activity.isFinishing())return;
-                        postNotification(activity,"ETUZA update available","Version "+latest+" is ready. Open ETUZA to download and install.",MainActivity.ACTION_SHOW_UPDATE);
+                        postNotification(activity,"ETUZA update available","Version "+latest+" is ready. Open ETUZA to download and install.","com.mziki.moviegame.SHOW_UPDATE");
                         if(userInitiated||activity.hasWindowFocus())showUpdateDialog(activity,finalUrl,latest);
                     });
                 }catch(Exception e){if(userInitiated)activity.runOnUiThread(()->{if(!activity.isFinishing())dialog(activity,"Update check failed","No valid APK release was found on GitHub.");});}
@@ -72,8 +72,8 @@ public final class UpdateManager {
     public static void onDownloadComplete(Context c,long completedId){
         long pending=c.getSharedPreferences(PREFS,0).getLong(DOWNLOAD_ID,-1);if(pending!=completedId||pending<0)return;
         DownloadManager dm=(DownloadManager)c.getSystemService(Context.DOWNLOAD_SERVICE);Uri uri=dm.getUriForDownloadedFile(completedId);
-        if(uri==null){postNotification(c,"ETUZA update download failed","Please open ETUZA and try again.",MainActivity.ACTION_OPEN);return;}
-        postNotification(c,"ETUZA update downloaded","Tap here to install ETUZA update.",MainActivity.ACTION_INSTALL_UPDATE);
+        if(uri==null){postNotification(c,"ETUZA update download failed","Please open ETUZA and try again.","com.mziki.moviegame.OPEN_UPDATE");return;}
+        postNotification(c,"ETUZA update downloaded","Tap here to install ETUZA update.","com.mziki.moviegame.INSTALL_UPDATE");
     }
 
     public static void installPending(Activity a){
