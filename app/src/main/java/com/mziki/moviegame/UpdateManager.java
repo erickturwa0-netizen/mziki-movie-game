@@ -2,172 +2,100 @@ package com.mziki.moviegame;
 
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
 import androidx.appcompat.app.AlertDialog;
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import okhttp3.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 public final class UpdateManager {
-    private static final String RELEASE_API = "https://api.github.com/repos/erickturwa0-netizen/mziki-movie-game/releases/latest";
-    private static final String PREFS = "etuza_updates";
-    private static final String DOWNLOAD_ID = "pending_apk_download";
-    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build();
+    private static final String RELEASE_API="https://api.github.com/repos/erickturwa0-netizen/mziki-movie-game/releases/latest";
+    private static final String PREFS="etuza_updates", DOWNLOAD_ID="pending_apk_download", CHANNEL="etuza_updates_channel";
+    private static final OkHttpClient HTTP=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).build();
+    private UpdateManager(){}
 
-    private UpdateManager() {}
-
-    public static void check(Activity activity) {
-        AlertDialog loading = new AlertDialog.Builder(activity)
-                .setMessage("Checking ETUZA updates...")
-                .setCancelable(false).create();
-        loading.show();
-        Request request = new Request.Builder().url(RELEASE_API)
-                .header("Accept", "application/vnd.github+json").get().build();
-        HTTP.newCall(request).enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException e) {
-                activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing()) {
-                        loading.dismiss();
-                        new AlertDialog.Builder(activity).setTitle("Update check failed")
-                                .setMessage("Could not reach GitHub. Check your internet and try again.")
-                                .setPositiveButton("OK", null).show();
-                    }
-                });
-            }
-            @Override public void onResponse(Call call, Response response) throws IOException {
-                String body = response.body() == null ? "" : response.body().string();
-                response.close();
-                activity.runOnUiThread(() -> {
-                    if (activity.isFinishing()) return;
-                    loading.dismiss();
-                    try {
-                        JSONObject release = new JSONObject(body);
-                        if (!response.isSuccessful()) throw new Exception("GitHub release unavailable");
-                        String tag = release.optString("tag_name", "");
-                        String latest = tag.startsWith("v") ? tag.substring(1) : tag;
-                        if (compareVersions(latest, BuildConfig.VERSION_NAME) <= 0) {
-                            new AlertDialog.Builder(activity).setTitle("ETUZA is up to date")
-                                    .setMessage("You are using version " + BuildConfig.VERSION_NAME + ".")
-                                    .setPositiveButton("OK", null).show();
-                            return;
-                        }
-                        JSONArray assets = release.optJSONArray("assets");
-                        String apkUrl = null;
-                        if (assets != null) for (int i = 0; i < assets.length(); i++) {
-                            JSONObject asset = assets.getJSONObject(i);
-                            String name = asset.optString("name", "");
-                            if (name.toLowerCase().endsWith(".apk")) {
-                                apkUrl = asset.optString("browser_download_url", null);
-                                break;
-                            }
-                        }
-                        if (apkUrl == null || apkUrl.isEmpty()) {
-                            new AlertDialog.Builder(activity).setTitle("Update found")
-                                    .setMessage("Version " + latest + " is published, but its APK file is missing from GitHub Releases.")
-                                    .setPositiveButton("OK", null).show();
-                            return;
-                        }
-                        final String downloadUrl = apkUrl;
-                        new AlertDialog.Builder(activity).setTitle("ETUZA update available")
-                                .setMessage("New version " + latest + " is available. Download and install it now?")
-                                .setNegativeButton("Later", null)
-                                .setPositiveButton("DOWNLOAD & INSTALL", (d, w) -> download(activity, downloadUrl, latest))
-                                .show();
-                    } catch (Exception e) {
-                        new AlertDialog.Builder(activity).setTitle("Update check failed")
-                                .setMessage("GitHub has no published ETUZA release yet, or its release information is invalid.")
-                                .setPositiveButton("OK", null).show();
-                    }
-                });
+    public static void check(Activity activity, boolean userInitiated){
+        if(!isOnline(activity)){if(userInitiated)dialog(activity,"No internet","Connect to the internet and check again.");return;}
+        Request req=new Request.Builder().url(RELEASE_API).header("Accept","application/vnd.github+json").get().build();
+        HTTP.newCall(req).enqueue(new Callback(){
+            @Override public void onFailure(Call c,IOException e){if(userInitiated)activity.runOnUiThread(()->{if(!activity.isFinishing())dialog(activity,"Update check failed","Could not reach GitHub. Try again when online.");});}
+            @Override public void onResponse(Call c,Response response)throws IOException{
+                String body=response.body()==null?"":response.body().string();boolean ok=response.isSuccessful();response.close();
+                try{
+                    if(!ok)throw new Exception("GitHub release unavailable");
+                    JSONObject release=new JSONObject(body);String tag=release.optString("tag_name","");String latest=tag.startsWith("v")?tag.substring(1):tag;
+                    if(compare(latest,BuildConfig.VERSION_NAME)<=0){if(userInitiated)activity.runOnUiThread(()->{if(!activity.isFinishing())dialog(activity,"ETUZA is up to date","You are using version "+BuildConfig.VERSION_NAME+".");});return;}
+                    JSONArray assets=release.optJSONArray("assets");String apkUrl=null;
+                    if(assets!=null)for(int i=0;i<assets.length();i++){JSONObject a=assets.getJSONObject(i);if(a.optString("name","").toLowerCase().endsWith(".apk")){apkUrl=a.optString("browser_download_url",null);break;}}
+                    if(apkUrl==null||apkUrl.isEmpty())throw new Exception("APK asset missing");
+                    String finalUrl=apkUrl;
+                    activity.runOnUiThread(()->{
+                        if(activity.isFinishing())return;
+                        postNotification(activity,"ETUZA update available","Version "+latest+" is ready. Open ETUZA to download and install.",MainActivity.ACTION_SHOW_UPDATE);
+                        if(userInitiated||activity.hasWindowFocus())showUpdateDialog(activity,finalUrl,latest);
+                    });
+                }catch(Exception e){if(userInitiated)activity.runOnUiThread(()->{if(!activity.isFinishing())dialog(activity,"Update check failed","No valid APK release was found on GitHub.");});}
             }
         });
     }
 
-    private static int compareVersions(String a, String b) {
-        String[] x = a.split("[.-]"), y = b.split("[.-]");
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int xi = i < x.length ? number(x[i]) : 0;
-            int yi = i < y.length ? number(y[i]) : 0;
-            if (xi != yi) return Integer.compare(xi, yi);
-        }
-        return 0;
+    private static void showUpdateDialog(Activity a,String url,String version){
+        new AlertDialog.Builder(a).setTitle("ETUZA update available").setMessage("New version "+version+" is available. Download it now? The download continues in the background.")
+          .setNegativeButton("Later",null).setPositiveButton("DOWNLOAD", (d,w)->download(a,url,version)).show();
     }
-    private static int number(String value) {
-        try { return Integer.parseInt(value.replaceAll("[^0-9].*$", "")); }
-        catch (Exception ignored) { return 0; }
+    public static void showLatestUpdate(Activity a){
+        String url=a.getIntent().getStringExtra("update_url"),version=a.getIntent().getStringExtra("update_version");
+        if(url!=null&&!url.isEmpty())showUpdateDialog(a,url,version==null?"new version":version);
     }
-
-    private static void download(Activity activity, String url, String version) {
-        try {
-            DownloadManager manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-            request.setTitle("ETUZA Downloader " + version);
-            request.setDescription("Downloading app update");
-            request.setMimeType("application/vnd.android.package-archive");
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "etuza-update-" + version + ".apk");
-            long id = manager.enqueue(request);
-            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(DOWNLOAD_ID, id).apply();
-            new AlertDialog.Builder(activity).setTitle("Downloading update")
-                    .setMessage("The APK is downloading in the background. Android will ask you to confirm installation when it finishes.")
-                    .setPositiveButton("OK", null).show();
-        } catch (Exception e) {
-            new AlertDialog.Builder(activity).setTitle("Download failed")
-                    .setMessage("Could not start APK download. Please try again.")
-                    .setPositiveButton("OK", null).show();
-        }
+    private static void download(Activity a,String url,String version){
+        try{
+            DownloadManager dm=(DownloadManager)a.getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request r=new DownloadManager.Request(Uri.parse(url)).setTitle("ETUZA Downloader "+version).setDescription("Downloading update in background").setMimeType("application/vnd.android.package-archive").setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(a,Environment.DIRECTORY_DOWNLOADS,"etuza-update-"+version+".apk");
+            long id=dm.enqueue(r);a.getSharedPreferences(PREFS,0).edit().putLong(DOWNLOAD_ID,id).apply();
+            dialog(a,"Downloading update","ETUZA is downloading in the background. You can continue using the app.");
+        }catch(Exception e){dialog(a,"Download failed","Could not start the APK download.");}
     }
 
-    public static void handleDownloadComplete(Activity activity, long completedId) {
-        long pending = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(DOWNLOAD_ID, -1);
-        if (pending != completedId) return;
-        DownloadManager manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
-        Uri apk = manager.getUriForDownloadedFile(completedId);
-        if (apk == null) {
-            new AlertDialog.Builder(activity).setTitle("Download failed")
-                    .setMessage("The update APK could not be downloaded completely.")
-                    .setPositiveButton("OK", null).show();
-            return;
-        }
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(activity).setTitle("Allow app installation")
-                    .setMessage("Allow ETUZA to install updates from this source in Android settings, then return to ETUZA.")
-                    .setPositiveButton("Open settings", (d, w) -> {
-                        Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + activity.getPackageName()));
-                        activity.startActivity(settings);
-                    }).setNegativeButton("Cancel", null).show();
-            return;
-        }
-        install(activity, apk);
+    public static void onDownloadComplete(Context c,long completedId){
+        long pending=c.getSharedPreferences(PREFS,0).getLong(DOWNLOAD_ID,-1);if(pending!=completedId||pending<0)return;
+        DownloadManager dm=(DownloadManager)c.getSystemService(Context.DOWNLOAD_SERVICE);Uri uri=dm.getUriForDownloadedFile(completedId);
+        if(uri==null){postNotification(c,"ETUZA update download failed","Please open ETUZA and try again.",MainActivity.ACTION_OPEN);return;}
+        postNotification(c,"ETUZA update downloaded","Tap here to install ETUZA update.",MainActivity.ACTION_INSTALL_UPDATE);
     }
 
-    public static void installPending(Activity activity) {
-        long id = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(DOWNLOAD_ID, -1);
-        if (id < 0) return;
-        DownloadManager manager = (DownloadManager) activity.getSystemService(Context.DOWNLOAD_SERVICE);
-        Uri apk = manager.getUriForDownloadedFile(id);
-        if (apk != null && (android.os.Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls()))
-            install(activity, apk);
+    public static void installPending(Activity a){
+        long id=a.getSharedPreferences(PREFS,0).getLong(DOWNLOAD_ID,-1);if(id<0)return;
+        DownloadManager dm=(DownloadManager)a.getSystemService(Context.DOWNLOAD_SERVICE);Uri uri=dm.getUriForDownloadedFile(id);if(uri==null)return;
+        if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){
+            new AlertDialog.Builder(a).setTitle("Allow installation").setMessage("Allow ETUZA to install updates from this source in Android settings.").setPositiveButton("Open settings",(d,w)->a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())))).setNegativeButton("Later",null).show();return;
+        }
+        a.getSharedPreferences(PREFS,0).edit().remove(DOWNLOAD_ID).apply();
+        Intent i=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        a.startActivity(i);
     }
 
-    private static void install(Activity activity, Uri apk) {
-        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(DOWNLOAD_ID).apply();
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(apk, "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        activity.startActivity(intent);
+    public static void postNotification(Context c,String title,String message,String action){
+        createChannel(c);
+        Intent i=new Intent(c,MainActivity.class);i.setAction(action);i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pi=PendingIntent.getActivity(c,action.hashCode(),i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);
+        b.setSmallIcon(c.getApplicationInfo().icon).setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setAutoCancel(true).setContentIntent(pi);
+        ((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(7402,b.build());
     }
+    private static void createChannel(Context c){if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"ETUZA updates",NotificationManager.IMPORTANCE_HIGH);ch.setDescription("New app versions and installation status");((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(ch);}}
+    private static boolean isOnline(Context c){try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);android.net.Network n=cm.getActiveNetwork();return n!=null&&cm.getNetworkCapabilities(n)!=null&&cm.getNetworkCapabilities(n).hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);}catch(Exception e){return false;}}
+    private static int compare(String a,String b){String[]x=a.split("[.-]"),y=b.split("[.-]");for(int i=0;i<Math.max(x.length,y.length);i++){int p=i<x.length?num(x[i]):0,q=i<y.length?num(y[i]):0;if(p!=q)return Integer.compare(p,q);}return 0;}
+    private static int num(String s){try{return Integer.parseInt(s.replaceAll("[^0-9].*$",""));}catch(Exception e){return 0;}}
+    private static void dialog(Activity a,String title,String msg){new AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton("OK",null).show();}
 }
