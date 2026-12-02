@@ -29,11 +29,11 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     companion object {
-        private const val NAVY = 0xFF071426.toInt()
-        private const val PANEL = 0xFF102B4C.toInt()
-        private const val BLUE = 0xFF1769D2.toInt()
-        private const val YELLOW = 0xFFFFD21F.toInt()
-        private const val MUTED = 0xFF9FB3CC.toInt()
+        private const val NAVY = 0xFF07111F.toInt()
+        private const val PANEL = 0xFF0E1D30.toInt()
+        private const val BLUE = 0xFF168BFF.toInt()
+        private const val YELLOW = 0xFFFFC928.toInt()
+        private const val MUTED = 0xFF9BA8BA.toInt()
         private const val CATALOG_URL = "https://raw.githubusercontent.com/erickturwa0-netizen/mziki-movie-game/etuzamedia-rust/catalog.json"
         private const val GITHUB_CONTENTS_API = "https://api.github.com/repos/erickturwa0-netizen/mziki-movie-game/contents/catalog.json"
         private const val CATALOG_BRANCH = "etuzamedia-rust"
@@ -47,6 +47,10 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
     private var media = JSONArray()
     private var selectedCategory = "All"
+    private var logoTapCount = 0
+    private var lastLogoTapAt = 0L
+    private var adminHoldTriggered = false
+    private val secretHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val externalCategories = listOf("All", "Movies", "Series", "Games")
 
     private external fun nativeValidateTelegramLink(link: String): Boolean
@@ -71,10 +75,50 @@ class MainActivity : Activity() {
         pageScroll.addView(root, ViewGroup.LayoutParams(-1, -2))
 
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        brand.addView(TextView(this).apply {
+        val secretLogo = TextView(this).apply {
             text = "ETUZA"; textSize = 27f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(YELLOW)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+            // Secret Admin: Triple Tap + 10s Long Press on Logo
+            setOnTouchListener { _, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (logoTapCount == 2 && now - lastLogoTapAt < 700L) {
+                            adminHoldTriggered = false
+                            secretHandler.postDelayed({
+                                adminHoldTriggered = true
+                                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                val pin = EditText(this@MainActivity).apply {
+                                    hint = "Admin PIN"
+                                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                                }
+                                AlertDialog.Builder(this@MainActivity).setTitle("Secure access")
+                                    .setView(pin).setPositiveButton("UNLOCK") { _, _ ->
+                                        if (pin.text.toString() == "1234") showAdminDialog()
+                                        else Toast.makeText(this@MainActivity, "PIN si sahihi", Toast.LENGTH_SHORT).show()
+                                    }.setNegativeButton("CANCEL", null).show()
+                                logoTapCount = 0
+                            }, 10_000L)
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if (adminHoldTriggered) {
+                            secretHandler.removeCallbacksAndMessages(null)
+                            logoTapCount = 0
+                        } else {
+                            secretHandler.removeCallbacksAndMessages(null)
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            logoTapCount = if (logoTapCount < 2 && now - lastLogoTapAt < 700L) logoTapCount + 1 else 1
+                            lastLogoTapAt = now
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        brand.addView(secretLogo, LinearLayout.LayoutParams(0, -2, 1f))
         brand.addView(TextView(this).apply {
             text = "MEDIA"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); setPadding(12, 7, 12, 7); background = rounded(BLUE, 9)
@@ -82,7 +126,7 @@ class MainActivity : Activity() {
         root.addView(brand, matchWrap())
 
         root.addView(TextView(this).apply {
-            text = "Movies, series & games. All in one place."
+            text = "Your entertainment, one place."
             textSize = 13f; setTextColor(MUTED); setPadding(0, 3, 0, 14)
         }, matchWrap())
 
@@ -92,7 +136,7 @@ class MainActivity : Activity() {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF124C91.toInt(), 0xFF071426.toInt())).apply { cornerRadius = 20f }
         }
         hero.addView(TextView(this).apply {
-            text = "ETUZA PICKS"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+            text = "ETUZA ORIGINAL  •  FEATURED"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(YELLOW)
         }, matchWrap())
         hero.addView(TextView(this).apply {
@@ -161,11 +205,6 @@ class MainActivity : Activity() {
                 prefs.edit().putString("catalog", url).apply(); EtuzaDatabase.get(this@MainActivity).saveSetting("catalog_url", url); fetchMedia(url)
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
-        settings.addView(Button(this).apply {
-            text = "ADMIN DASHBOARD  + ADD MEDIA"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = rounded(BLUE, 10)
-            setOnClickListener { showAdminDialog() }
-        }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7) })
         settings.addView(Button(this).apply {
             text = "LOCAL HTTP STREAMING"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); background = rounded(0xFF16805D.toInt(), 10)
