@@ -249,6 +249,15 @@ class MainActivity : Activity() {
         } catch (e: Exception) { status.text = "Download error: ${e.message}" }
     }
 
+    private fun safeName(value: String): String {
+        val cleaned = value.trim()
+            .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+            .trim('.', ' ')
+            .take(80)
+            .ifBlank { "etuza-media" }
+        return if (cleaned.endsWith(".mp4", ignoreCase = true)) cleaned else "$cleaned.mp4"
+    }
+
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun matchWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
