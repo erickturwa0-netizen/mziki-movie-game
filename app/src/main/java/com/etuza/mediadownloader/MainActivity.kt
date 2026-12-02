@@ -150,16 +150,44 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
         settings.addView(Button(this).apply {
-            text = "ADMIN: EDIT PUBLIC CATALOGUE"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+            text = "ADMIN DASHBOARD  + ADD MEDIA"; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); background = rounded(BLUE, 10)
-            setOnClickListener {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL))) }
-                catch (_: Exception) { status.text = "Imeshindikana kufungua GitHub editor." }
-            }
+            setOnClickListener { showAdminDialog() }
         }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7) })
         root.addView(settings, matchWrap())
         setContentView(root)
         if (!apiInput.text.isNullOrBlank()) fetchMedia(apiInput.text.toString().trim())
+    }
+
+    private fun showAdminDialog() {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun field(hintText: String): EditText {
+            val input = EditText(this).apply { hint = hintText; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(MUTED); textSize = 14f; background = rounded(PANEL, 10); setPadding(dp(12), 0, dp(12), 0) }
+            form.addView(input, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+            return input
+        }
+        form.addView(TextView(this).apply { text = "ONGEZA MEDIA KWENYE ETUZA"; setTextColor(YELLOW); textSize = 18f; typeface = Typeface.DEFAULT_BOLD })
+        val title = field("Jina la movie / series / game")
+        val link = field("Telegram public post link")
+        val category = field("Category: Movies, Series au Games")
+        category.setText("Movies")
+        val poster = field("Poster URL (optional)")
+        AlertDialog.Builder(this).setTitle("ETUZA ADMIN").setView(form)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("GENERATE PUBLISH DATA") { _, _ ->
+                val name = title.text.toString().trim()
+                val telegram = link.text.toString().trim()
+                val type = category.text.toString().trim().ifBlank { "Movies" }
+                val cover = poster.text.toString().trim()
+                if (name.isBlank() || !nativeValidateTelegramLink(telegram)) { status.text = "Weka jina na Telegram public post link sahihi."; return@setPositiveButton }
+                val item = JSONObject().put("title", name).put("category", type).put("telegram_url", telegram)
+                if (cover.startsWith("https://")) item.put("poster_url", cover)
+                val payload = JSONObject().put("version", 1).put("items", JSONArray().put(item)).toString(2)
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ETUZA catalogue JSON", payload))
+                status.text = "JSON imenakiliwa. Bandika kwenye catalog.json ya GitHub, kisha Save changes."
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL)))
+            }.show()
     }
 
     private fun rebuildNav(nav: LinearLayout) {
