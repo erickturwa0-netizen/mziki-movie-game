@@ -2,6 +2,11 @@ package com.mziki.moviegame;
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.app.DownloadManager;
 import android.text.InputType;
 import android.view.View;
 import android.widget.*;
@@ -25,6 +30,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView errorText, headerTitle, headerSubtitle;
     private int logoTaps = 0;
     private long lastLogoTap = 0;
+    private BroadcastReceiver updateReceiver;
     private final OkHttpClient client = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build();
     private final Map<Integer, List<MediaItem>> cache = new HashMap<>();
     private static final String PREFS = "etuza_local_admin", MEDIA_KEY = "admin_media";
@@ -38,11 +44,24 @@ public class MainActivity extends AppCompatActivity {
         headerTitle=findViewById(R.id.headerTitle); headerSubtitle=findViewById(R.id.headerSubtitle);
         recycler.setLayoutManager(new LinearLayoutManager(this)); recycler.setAdapter(new MediaAdapter(new ArrayList<>(),ACCENTS[0]));
         headerTitle.setText("ETUZA"); headerSubtitle.setText("MOVIES  •  SERIES  •  GAMES"); headerTitle.setTextColor(ACCENTS[0]);
+        Button updates=findViewById(R.id.checkUpdatesButton);
+        updates.setOnClickListener(v -> UpdateManager.check(this));
+        updateReceiver=new BroadcastReceiver(){
+            @Override public void onReceive(Context context,Intent intent){
+                if(DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction()))
+                    UpdateManager.handleDownloadComplete(MainActivity.this,intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID,-1));
+            }
+        };
+        IntentFilter updateFilter=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if(android.os.Build.VERSION.SDK_INT>=33) registerReceiver(updateReceiver,updateFilter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(updateReceiver,updateFilter);
         headerTitle.setOnClickListener(v -> { long now=System.currentTimeMillis(); logoTaps=(now-lastLogoTap>1800)?1:logoTaps+1; lastLogoTap=now; if(logoTaps>=5){logoTaps=0;showAdminLogin();} });
         BottomNavigationView nav=findViewById(R.id.bottomNav);
         nav.setOnItemSelectedListener(item->{int index=item.getItemId()==R.id.nav_movie?1:item.getItemId()==R.id.nav_game?2:0;loadTab(index);return true;});
         loadTab(0);
     }
+    @Override protected void onResume(){super.onResume();UpdateManager.installPending(this);}
+    @Override protected void onDestroy(){if(updateReceiver!=null){try{unregisterReceiver(updateReceiver);}catch(Exception ignored){}}super.onDestroy();}
     private void showAdminLogin(){
         android.content.SharedPreferences p=getSharedPreferences(PREFS,MODE_PRIVATE); boolean setup=p.contains("user_hash");
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(40,8,40,0);
