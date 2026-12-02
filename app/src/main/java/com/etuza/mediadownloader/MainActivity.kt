@@ -153,7 +153,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val url = apiInput.text.toString().trim()
                 if (!url.startsWith("https://")) { status.text = "Catalogue URL lazima ianze na https://"; return@setOnClickListener }
-                prefs.edit().putString("catalog", url).apply(); EtuzaDatabase.get(this).saveSetting("catalog_url", url); fetchMedia(url)
+                prefs.edit().putString("catalog", url).apply(); EtuzaDatabase.get(this@MainActivity).saveSetting("catalog_url", url); fetchMedia(url)
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
         settings.addView(Button(this).apply {
