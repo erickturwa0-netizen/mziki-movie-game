@@ -50,6 +50,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("etuza", Context.MODE_PRIVATE)
+        val database = EtuzaDatabase.get(this)
+        val cachedCatalogue = database.loadCatalogue()
+        if (cachedCatalogue.length() > 0) media = cachedCatalogue
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(28))
@@ -150,7 +153,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val url = apiInput.text.toString().trim()
                 if (!url.startsWith("https://")) { status.text = "Catalogue URL lazima ianze na https://"; return@setOnClickListener }
-                prefs.edit().putString("catalog", url).apply(); fetchMedia(url)
+                prefs.edit().putString("catalog", url).apply(); EtuzaDatabase.get(this).saveSetting("catalog_url", url); fetchMedia(url)
             }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
         settings.addView(Button(this).apply {
@@ -234,9 +237,14 @@ class MainActivity : Activity() {
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
                 media = if (body.trim().startsWith("[")) JSONArray(body) else (JSONObject(body).optJSONArray("items") ?: JSONArray())
-                runOnUiThread { renderMedia(); status.text = if (media.length() == 0) "Catalogue haina media bado." else "Media ${media.length()} zimepatikana." }
+                EtuzaDatabase.get(this).saveCatalogue(media)
+                runOnUiThread { renderMedia(); status.text = if (media.length() == 0) "Catalogue haina media bado." else "Media ${media.length()} zimepatikana • zimehifadhiwa SQLite." }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Imeshindikana kupakia: ${e.message}. Hakikisha catalogue URL inafunguka na kurudisha JSON." }
+                runOnUiThread {
+                    val cached = EtuzaDatabase.get(this).loadCatalogue()
+                    if (cached.length() > 0) { media = cached; renderMedia(); status.text = "Offline mode: media ${media.length()} kutoka SQLite cache." }
+                    else status.text = "Imeshindikana kupakia: ${e.message}. Hakikisha catalogue URL inafunguka na kurudisha JSON."
+                }
             }
         }.start()
     }
