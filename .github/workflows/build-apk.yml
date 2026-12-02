@@ -29,7 +29,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build release APK
         run: |
-          gradle wrapper --gradle-version 8.7
+          gradle wrapper --gradle-version 8.9
           chmod +x ./gradlew
           ./gradlew assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
