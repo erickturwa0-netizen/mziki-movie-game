@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             clipToPadding = false
             setBackgroundColor(NAVY)
         }
-        pageScroll.addView(root, ScrollView.LayoutParams(-1, -2))
+        pageScroll.addView(root, ViewGroup.LayoutParams(-1, -2))
 
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         brand.addView(TextView(this).apply {
