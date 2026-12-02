@@ -1,0 +1,1 @@
+CI build trigger: Android SDK package configuration updated.
