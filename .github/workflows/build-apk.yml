@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -53,6 +54,24 @@ jobs:
           gradle wrapper --gradle-version 8.7
           chmod +x ./gradlew
 
+      - name: Prepare release signing key
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ETUZA_KEYSTORE_BASE64: ${{ secrets.ETUZA_KEYSTORE_BASE64 }}
+          ETUZA_KEYSTORE_PASSWORD: ${{ secrets.ETUZA_KEYSTORE_PASSWORD }}
+          ETUZA_KEY_ALIAS: ${{ secrets.ETUZA_KEY_ALIAS }}
+          ETUZA_KEY_PASSWORD: ${{ secrets.ETUZA_KEY_PASSWORD }}
+        run: |
+          test -n "$ETUZA_KEYSTORE_BASE64" || (echo "Missing ETUZA_KEYSTORE_BASE64 repository secret" && exit 1)
+          test -n "$ETUZA_KEYSTORE_PASSWORD" || (echo "Missing ETUZA_KEYSTORE_PASSWORD repository secret" && exit 1)
+          test -n "$ETUZA_KEY_ALIAS" || (echo "Missing ETUZA_KEY_ALIAS repository secret" && exit 1)
+          test -n "$ETUZA_KEY_PASSWORD" || (echo "Missing ETUZA_KEY_PASSWORD repository secret" && exit 1)
+          echo "$ETUZA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/etuza-release.jks"
+          echo "ETUZA_KEYSTORE_PATH=$RUNNER_TEMP/etuza-release.jks" >> "$GITHUB_ENV"
+          echo "ETUZA_KEYSTORE_PASSWORD=$ETUZA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ETUZA_KEY_ALIAS=$ETUZA_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ETUZA_KEY_PASSWORD=$ETUZA_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Build Release APK
         run: ./gradlew assembleRelease --stacktrace
 
@@ -62,3 +81,10 @@ jobs:
           name: etuza-downloader-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: app/build/outputs/apk/release/*.apk
