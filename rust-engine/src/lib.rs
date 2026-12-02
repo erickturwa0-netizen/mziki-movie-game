@@ -203,7 +203,7 @@ pub extern "system" fn Java_com_mziki_moviegame_RustEngine_nativeTelegramSignIn(
                     Err(e) => return Err(format!("Telegram sign-in failed: {e}")),
                 }
             }
-            let saved = rt.block_on(export_session(&*state.session))
+            let saved = export_session(&*state.session)
                 .map_err(|e| format!("Could not save Telegram session: {e}"))?;
             Ok(format!("SIGNED_IN|{saved}"))
         })
