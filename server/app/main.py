@@ -5,7 +5,7 @@ from typing import Optional
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status\nfrom fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, HttpUrl
@@ -187,3 +187,49 @@ async def stats(admin: Admin = Depends(require_admin), db: AsyncSession = Depend
 @app.get("/admin/me")
 async def admin_me(admin: Admin = Depends(require_admin)):
     return {"id":admin.id,"username":admin.username,"role":admin.role}
+
+
+@app.get("/admin-panel", response_class=HTMLResponse)
+async def admin_panel():
+    return HTMLResponse("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ETUZA • Admin</title><style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#111a2b;--line:#26344c;--muted:#91a1bb;--gold:#f3c746;--blue:#2688ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0,#172d4b 0,transparent 45%),var(--bg);color:#f4f7fc;font:15px Inter,system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+.brand{font-size:22px;font-weight:900;letter-spacing:1px}.brand b{color:var(--gold)}.muted{color:var(--muted)}
+.card{background:linear-gradient(145deg,#152239,#101827);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 12px 35px #0005}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}.metric strong{display:block;font-size:30px;margin-top:8px}
+.layout{display:grid;grid-template-columns:1fr 1.7fr;gap:16px}.field{width:100%;padding:12px;margin:7px 0 12px;border-radius:10px;border:1px solid var(--line);background:#091222;color:white}
+button{border:0;border-radius:10px;padding:11px 15px;background:var(--gold);color:#111827;font-weight:800;cursor:pointer}button.secondary{background:#233653;color:#eaf2ff}button.danger{background:#672c37;color:white}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}th{color:var(--muted)}
+#app{display:none}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row input{flex:1;min-width:120px}.status{margin:12px 0;color:var(--gold);min-height:20px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}main{padding:18px 12px}.card{padding:15px}}
+</style></head><body><main>
+<header class="top"><div><div class="brand">ETUZA <b>ADMIN</b></div><div class="muted">Self-hosted media control centre</div></div><button id="logout" class="secondary" style="display:none">Sign out</button></header>
+<section id="login" class="card" style="max-width:440px;margin:8vh auto"><h2>Admin sign in</h2><p class="muted">Use the owner credentials configured on your server.</p>
+<input id="username" class="field" placeholder="Admin username" autocomplete="username"><input id="password" class="field" type="password" placeholder="Password" autocomplete="current-password"><button id="loginBtn">Sign in securely</button><div id="loginMsg" class="status"></div></section>
+<section id="app"><div class="grid">
+<div class="card metric"><span class="muted">All media</span><strong id="total">0</strong></div><div class="card metric"><span class="muted">Published</span><strong id="published">0</strong></div><div class="card metric"><span class="muted">Downloads</span><strong id="downloads">0</strong></div><div class="card metric"><span class="muted">Devices seen</span><strong id="devices">0</strong></div></div>
+<div class="layout"><section class="card"><h2 id="formTitle">Add media</h2><form id="mediaForm"><input id="mediaId" type="hidden"><label>Title</label><input id="title" class="field" required maxlength="240" placeholder="Media title">
+<label>Type</label><select id="type" class="field"><option value="movie">Movie</option><option value="series">Series</option><option value="music">Music</option><option value="game">Game</option></select>
+<label>Telegram or media source URL</label><input id="source" class="field" required placeholder="https://t.me/... or HTTPS media URL">
+<label>Poster URL</label><input id="poster" class="field" placeholder="https://...">
+<label>Description</label><textarea id="description" class="field" rows="3" placeholder="Description"></textarea>
+<label><input id="publishedFlag" type="checkbox" checked> Published to all devices</label><div class="row"><button type="submit">Save media</button><button type="button" class="secondary" id="clearBtn">Clear</button></div></form><div id="msg" class="status"></div></section>
+<section class="card"><div class="row" style="justify-content:space-between"><h2>Media library</h2><button class="secondary" id="refresh">Refresh</button></div><div style="overflow:auto"><table><thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead><tbody id="mediaRows"></tbody></table></div></section></div></section>
+</main><script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem('etuza_admin_token')||'';
+function message(id,text){$(id).textContent=text}
+async function api(path,opts={}){const headers={'Content-Type':'application/json',...(opts.headers||{})};if(token)headers.Authorization='Bearer '+token;const res=await fetch(path,{...opts,headers});let data={};try{data=await res.json()}catch{}if(!res.ok)throw Error(data.detail||('HTTP '+res.status));return data}
+function showApp(){ $('login').style.display=token?'none':'block';$('app').style.display=token?'block':'none';$('logout').style.display=token?'block':'none';if(token)refreshAll()}
+$('loginBtn').onclick=async()=>{try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({username:$('username').value,password:$('password').value})});token=d.access_token;sessionStorage.setItem('etuza_admin_token',token);message('loginMsg','');showApp()}catch(e){message('loginMsg',e.message)}};
+$('logout').onclick=()=>{token='';sessionStorage.removeItem('etuza_admin_token');showApp()};
+async function refreshAll(){try{const [s,items]=await Promise.all([api('/admin/stats'),api('/admin/media')]);$('total').textContent=s.media_total;$('published').textContent=s.media_published;$('downloads').textContent=s.downloads;$('devices').textContent=s.devices_seen;$('mediaRows').replaceChildren();items.forEach(item=>{const tr=document.createElement('tr');for(const val of [item.title,item.media_type,item.published?'Live':'Hidden']){const td=document.createElement('td');td.textContent=val;tr.appendChild(td)}const actions=document.createElement('td');const edit=document.createElement('button');edit.textContent='Edit';edit.className='secondary';edit.onclick=()=>fill(item);const del=document.createElement('button');del.textContent='Delete';del.className='danger';del.style.marginLeft='6px';del.onclick=()=>removeItem(item.id);actions.append(edit,del);tr.appendChild(actions);$('mediaRows').appendChild(tr)})}catch(e){message('msg',e.message)}}
+function fill(x){$('mediaId').value=x.id;$('title').value=x.title;$('type').value=x.media_type;$('source').value=x.source_url;$('poster').value=x.poster_url||'';$('description').value=x.description||'';$('publishedFlag').checked=x.published;$('formTitle').textContent='Edit media #'+x.id;window.scrollTo({top:0,behavior:'smooth'})}
+function clearForm(){$('mediaForm').reset();$('mediaId').value='';$('publishedFlag').checked=true;$('formTitle').textContent='Add media'}
+$('clearBtn').onclick=clearForm;$('refresh').onclick=refreshAll;
+$('mediaForm').onsubmit=async e=>{e.preventDefault();const id=$('mediaId').value;const body={title:$('title').value,media_type:$('type').value,source_url:$('source').value,poster_url:$('poster').value||null,description:$('description').value||null,published:$('publishedFlag').checked};try{await api(id?'/admin/media/'+id:'/admin/media',{method:id?'PUT':'POST',body:JSON.stringify(body)});message('msg','Saved successfully');clearForm();refreshAll()}catch(err){message('msg',err.message)}};
+async function removeItem(id){if(!confirm('Delete this media item?'))return;try{await api('/admin/media/'+id,{method:'DELETE'});refreshAll()}catch(e){message('msg',e.message)}}
+showApp();
+</script></body></html>""")
