@@ -57,7 +57,59 @@ public class MainActivity extends AppCompatActivity {
         }).show();
     }
     private String hash(String value){try{byte[] b=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.US,"%02x",x));return s.toString();}catch(Exception e){return "";}}
-    private void showAdminDashboard(){new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ETUZA ADMIN DASHBOARD").setItems(new String[]{"Add media link","Manage saved media","Sign out"},(d,i)->{if(i==0)addMedia();else if(i==1)manageMedia();else toast("Signed out");}).show();}
+    private void showAdminDashboard(){new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("ETUZA ADMIN DASHBOARD").setItems(new String[]{"Add media link","Manage saved media","Connect Telegram (MTProto)","Sign out"},(d,i)->{if(i==0)addMedia();else if(i==1)manageMedia();else if(i==2)connectTelegram();else toast("Signed out");}).show();}
+    private void connectTelegram(){
+        String saved=TelegramSessionStore.get(this,"session");
+        String apiIdSaved=TelegramSessionStore.get(this,"api_id");
+        String apiHashSaved=TelegramSessionStore.get(this,"api_hash");
+        if(!saved.isEmpty()&&!apiIdSaved.isEmpty()){
+            new Thread(()->{
+                String status=RustEngine.nativeTelegramCheck(apiIdSaved,saved);
+                runOnUiThread(()->{
+                    if("CONNECTED".equals(status)){toast("Telegram admin account is connected");return;}
+                    if(status.startsWith("ERROR|"))toast(status.substring(6));
+                    showTelegramCredentials(apiIdSaved,apiHashSaved);
+                });
+            }).start();
+        }else showTelegramCredentials(apiIdSaved,apiHashSaved);
+    }
+    private void showTelegramCredentials(String oldId,String oldHash){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(36,8,36,0);
+        EditText apiId=field("Telegram API ID");apiId.setText(oldId);
+        EditText apiHash=field("Telegram API Hash");apiHash.setText(oldHash);apiHash.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText phone=field("Phone number e.g. +2557XXXXXXXX");
+        form.addView(apiId);form.addView(apiHash);form.addView(phone);
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("CONNECT TELEGRAM ADMIN").setMessage("Use your credentials from my.telegram.org. They are encrypted on this phone.").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Send login code",(d,w)->{
+            String id=apiId.getText().toString().trim(),hash=apiHash.getText().toString().trim(),number=phone.getText().toString().trim();
+            if(id.isEmpty()||hash.isEmpty()||number.isEmpty()){toast("Fill API ID, API Hash and phone number");return;}
+            try{TelegramSessionStore.put(this,"api_id",id);TelegramSessionStore.put(this,"api_hash",hash);}catch(Exception e){toast("Secure storage unavailable");return;}
+            progress.setVisibility(View.VISIBLE);
+            new Thread(()->{
+                String result=RustEngine.nativeTelegramRequestCode(number,id,hash,TelegramSessionStore.get(this,"session"));
+                runOnUiThread(()->{progress.setVisibility(View.GONE);if("CODE_SENT".equals(result))showTelegramCode();else toast(result.startsWith("ERROR|")?result.substring(6):result);});
+            }).start();
+        }).show();
+    }
+    private void showTelegramCode(){
+        EditText code=field("Telegram login code");
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("VERIFY TELEGRAM").setMessage("Enter the code Telegram sent to your logged-in Telegram app or SMS.").setView(code).setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->submitTelegramCode(code.getText().toString().trim(),"")).show();
+    }
+    private void submitTelegramCode(String code,String password){
+        progress.setVisibility(View.VISIBLE);
+        new Thread(()->{
+            String result=RustEngine.nativeTelegramSignIn(code,password);
+            runOnUiThread(()->{
+                progress.setVisibility(View.GONE);
+                if(result.startsWith("SIGNED_IN|")){
+                    try{TelegramSessionStore.put(this,"session",result.substring("SIGNED_IN|".length()));toast("Telegram admin connected securely");}
+                    catch(Exception e){toast("Login worked, but secure session save failed");}
+                }else if(result.startsWith("ERROR|TWO_FACTOR_REQUIRED")){
+                    EditText pass=field("Telegram 2-Step Verification password");pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("TELEGRAM 2-STEP VERIFICATION").setView(pass).setNegativeButton("Cancel",null).setPositiveButton("Verify",(d,w)->submitTelegramCode("",pass.getText().toString())).show();
+                }else toast(result.startsWith("ERROR|")?result.substring(6):result);
+            });
+        }).start();
+    }
     private EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);return e;}
     private void addMedia(){
         LinearLayout f=new LinearLayout(this);f.setOrientation(LinearLayout.VERTICAL);f.setPadding(36,8,36,0);
