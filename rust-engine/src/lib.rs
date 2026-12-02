@@ -114,7 +114,7 @@ fn tg_runtime() -> Result<&'static Runtime, String> {
             .enable_all()
             .build()
             .expect("Failed to create Telegram runtime")
-    })
+    }))
 }
 
 fn tg_state() -> &'static Mutex<Option<TelegramState>> {
