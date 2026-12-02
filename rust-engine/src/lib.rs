@@ -125,7 +125,7 @@ fn create_tg_state(api_id: i32, saved_session: &str) -> Result<TelegramState, St
     let rt = tg_runtime()?;
     let session = Arc::new(MemorySession::default());
     if !saved_session.is_empty() {
-        rt.block_on(restore_session(&session, saved_session))
+        rt.block_on(restore_session(session.as_ref(), saved_session))
             .map_err(|e| format!("Restore Telegram session: {e}"))?;
     }
     let SenderPool { runner, handle, .. } = SenderPool::new(Arc::clone(&session), api_id);
