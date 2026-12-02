@@ -108,12 +108,12 @@ static TG_RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static TG_STATE: OnceLock<Mutex<Option<TelegramState>>> = OnceLock::new();
 
 fn tg_runtime() -> Result<&'static Runtime, String> {
-    TG_RUNTIME.get_or_try_init(|| {
+    Ok(TG_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
-            .map_err(|e| format!("Telegram runtime: {e}"))
+            .expect("Failed to create Telegram runtime")
     })
 }
 
