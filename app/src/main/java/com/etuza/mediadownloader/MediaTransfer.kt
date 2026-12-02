@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.net.ServerSocket
 import java.net.Socket
@@ -35,8 +36,7 @@ object MediaTransfer {
                     val append = response.code == 206 && offset > 0
                     if (!append) { offset = 0; part.delete() }
                     val body = response.body ?: throw Exception("Empty response")
-                    part.outputStream().let { output ->
-                        output.use { out ->
+                    FileOutputStream(part, append).use { out ->
                             val input = body.byteStream()
                             val buffer = ByteArray(64 * 1024)
                             var total = offset
@@ -48,7 +48,6 @@ object MediaTransfer {
                                 if (total % (2L * 1024 * 1024) < count) status("Inapakua... ${total / (1024 * 1024)} MB")
                             }
                             out.flush()
-                        }
                     }
                 }
                 if (!part.renameTo(target)) { target.delete(); if (!part.renameTo(target)) throw Exception("Imeshindwa kuhifadhi faili") }
