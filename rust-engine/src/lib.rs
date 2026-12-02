@@ -18,7 +18,7 @@ pub extern "system" fn Java_com_etuza_mediadownloader_MainActivity_nativeParseTe
 ) -> jstring {
     let html: String = match env.get_string(&input) { Ok(v) => v.into(), Err(_) => return ptr::null_mut() };
     let video_url = extract_video_url(&html);
-    let json = format!("{{\\"video_url\\":\\"{}\\"}}", json_escape(&video_url));
+    let json = format!("{{\"video_url\":\"{}\"}}", json_escape(&video_url));
     match env.new_string(json) {
         Ok(value) => value.into_raw(),
         Err(_) => ptr::null_mut(),
@@ -71,7 +71,7 @@ fn decode_html_entities(value: &str) -> String {
     value.replace("&amp;", "&")
         .replace("&#x2F;", "/")
         .replace("&#x2f;", "/")
-        .replace("&quot;", "\\\"")
+        .replace("&quot;", "\"")
         .replace("&#39;", "'")
 }
 
