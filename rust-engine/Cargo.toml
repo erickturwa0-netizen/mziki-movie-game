@@ -11,6 +11,8 @@ crate-type = ["cdylib"]
 jni = "0.21"
 ureq = { version = "2.12", features = ["tls"] }
 grammers-client = "0.10"
+# Keep Grammers 0.10 on its compatible pre-2.0 release; 2.0 changed BigUint/API.
+glass_pumpkin = "=2.0.0-rc0"
 grammers-mtsender = "0.10"
 grammers-session = { version = "0.10", default-features = false }
 grammers-stringsession = "0.1.1"
