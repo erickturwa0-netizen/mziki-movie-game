@@ -182,11 +182,24 @@ class MainActivity : Activity() {
                 if (name.isBlank() || !nativeValidateTelegramLink(telegram)) { status.text = "Weka jina na Telegram public post link sahihi."; return@setPositiveButton }
                 val item = JSONObject().put("title", name).put("category", type).put("telegram_url", telegram)
                 if (cover.startsWith("https://")) item.put("poster_url", cover)
-                val payload = JSONObject().put("version", 1).put("items", JSONArray().put(item)).toString(2)
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ETUZA catalogue JSON", payload))
-                status.text = "JSON imenakiliwa. Bandika kwenye catalog.json ya GitHub, kisha Save changes."
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL)))
+                status.text = "Inasoma catalogue ya sasa ili kuongeza media bila kufuta zilizopo..."
+                Thread {
+                    try {
+                        val response = http.newCall(Request.Builder().url(CATALOG_URL).build()).execute()
+                        val body = response.use { if (!it.isSuccessful) throw Exception("Catalogue HTTP ${it.code}"); it.body?.string().orEmpty() }
+                        val catalog = JSONObject(body)
+                        val items = catalog.optJSONArray("items") ?: JSONArray()
+                        items.put(item)
+                        catalog.put("version", 1).put("items", items)
+                        val payload = catalog.toString(2)
+                        runOnUiThread {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("ETUZA catalogue JSON", payload))
+                            status.text = "Taarifa mpya imeongezwa kwenye JSON na kunakiliwa. Bandika kwenye catalog.json ya GitHub, kisha Save changes."
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDITOR_URL)))
+                        }
+                    } catch (e: Exception) { runOnUiThread { status.text = "Imeshindwa kusoma catalogue: ${e.message}" } }
+                }.start()
             }.show()
     }
 
