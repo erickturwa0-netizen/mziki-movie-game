@@ -209,8 +209,67 @@ class MainActivity : Activity() {
         val token = field("GitHub fine-grained token (weka mara moja)")
         token.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
 
+        val connectionStatus = TextView(this).apply {
+            text = if (AdminTokenVault.load(this@MainActivity).isNullOrBlank()) "GitHub: haijaunganishwa" else "GitHub: token imehifadhiwa kwenye simu"
+            textSize = 11f
+            setTextColor(MUTED)
+            setPadding(2, 0, 2, dp(6))
+        }
+        form.addView(Button(this).apply {
+            text = "UNGANISHA GITHUB"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(NAVY)
+            background = rounded(YELLOW, 10)
+            setOnClickListener {
+                val candidate = token.text.toString().trim().ifBlank {
+                    AdminTokenVault.load(this@MainActivity).orEmpty()
+                }
+                if (candidate.isBlank()) {
+                    connectionStatus.text = "Weka GitHub token ili kuunganisha."
+                    connectionStatus.setTextColor(0xFFFF7777.toInt())
+                    return@setOnClickListener
+                }
+                connectionStatus.text = "Inathibitisha GitHub token na ruhusa..."
+                setTextColor(NAVY)
+                Thread {
+                    try {
+                        val request = Request.Builder()
+                            .url("$GITHUB_CONTENTS_API?ref=$CATALOG_BRANCH")
+                            .header("Accept", "application/vnd.github+json")
+                            .header("Authorization", "Bearer $candidate")
+                            .header("X-GitHub-Api-Version", "2022-11-28")
+                            .header("User-Agent", "ETUZA-Media-Downloader")
+                            .get()
+                            .build()
+                        http.newCall(request).execute().use { response ->
+                            val body = response.body?.string().orEmpty()
+                            if (!response.isSuccessful) {
+                                throw Exception(githubError(response.code, body))
+                            }
+                            val file = JSONObject(body)
+                            if (file.optString("sha").isBlank()) {
+                                throw Exception("GitHub imejibu bila taarifa ya catalog.json.")
+                            }
+                        }
+                        AdminTokenVault.save(this@MainActivity, candidate)
+                        runOnUiThread {
+                            connectionStatus.text = "IMEUNGANISHWA ✓ Token imehifadhiwa salama. Sasa unaweza Publish."
+                            connectionStatus.setTextColor(0xFF55DDAA.toInt())
+                            status.text = "GitHub admin imeunganishwa kikamilifu."
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            connectionStatus.text = "Muunganisho umeshindikana: ${e.message}"
+                            connectionStatus.setTextColor(0xFFFF7777.toInt())
+                        }
+                    }
+                }.start()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(7) })
+        form.addView(connectionStatus)
         form.addView(TextView(this).apply {
-            text = "Token inahifadhiwa kwa usimbaji kwenye simu hii. Ruhusa inayohitajika: repository hii pekee → Contents: Read and write."
+            text = "Token inasimbwa na Android Keystore kwenye simu hii. Ruhusa: repository mziki-movie-game pekee → Contents: Read and write. Usiishiriki na mtu."
             textSize = 11f
             setTextColor(MUTED)
             setPadding(2, 0, 2, dp(6))
@@ -267,6 +326,11 @@ class MainActivity : Activity() {
                     body
                 }
                 val currentFile = JSONObject(currentText)
+                // Save a newly entered token as soon as GitHub confirms repository access.
+                // This prevents re-entry when a later catalogue update fails.
+                if (saveTokenAfterSuccess) {
+                    AdminTokenVault.save(this@MainActivity, adminToken)
+                }
                 val blobSha = currentFile.optString("sha")
                 if (blobSha.isBlank()) throw Exception("GitHub haikurudisha SHA ya catalog.json.")
 
@@ -306,15 +370,6 @@ class MainActivity : Activity() {
                     .optJSONObject("commit")?.optString("sha").orEmpty()
 
                 runOnUiThread {
-                    if (saveTokenAfterSuccess) {
-                        try {
-                            AdminTokenVault.save(this@MainActivity, adminToken)
-                        } catch (e: Exception) {
-                            status.text = "Media imechapishwa, lakini token haikuweza kuhifadhiwa salama: ${e.message}"
-                            fetchMedia(CATALOG_URL)
-                            return@runOnUiThread
-                        }
-                    }
                     status.text = "PUBLISHED ✓ ${item.optString("title")} imeongezwa. ${if (commitSha.isNotBlank()) "Commit: ${commitSha.take(7)}" else ""}"
                     fetchMedia(CATALOG_URL)
                 }
@@ -324,6 +379,22 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun githubError(code: Int, body: String): String {
+        val detail = try {
+            JSONObject(body).optString("message").ifBlank { body.take(160) }
+        } catch (_: Exception) {
+            body.take(160)
+        }
+        val hint = when (code) {
+            401 -> "Token si sahihi, ime-expire au imefutwa."
+            403 -> "GitHub imekataa ruhusa. Hakikisha Contents: Read and write na token haijafikia rate limit."
+            404 -> "Repository, branch au catalog.json haionekani kwa token hii."
+            409, 422 -> "GitHub imegundua mgongano wa toleo au ombi lisilokubalika. Jaribu tena."
+            else -> "HTTP $code"
+        }
+        return "$hint ($detail)"
     }
 
     private fun rebuildNav(nav: LinearLayout) {
