@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-etuza}
+      POSTGRES_USER: ${POSTGRES_USER:-etuza}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - etuza_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-etuza} -d ${POSTGRES_DB:-etuza}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [etuza]
+  api:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-etuza}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-etuza}
+      JWT_SECRET: ${JWT_SECRET:?Set a long random JWT_SECRET in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-720}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    ports:
+      - "${API_BIND:-0.0.0.0}:8080:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [etuza]
+networks:
+  etuza:
+volumes:
+  etuza_db:
