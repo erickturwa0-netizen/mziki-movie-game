@@ -52,9 +52,15 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("etuza", Context.MODE_PRIVATE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 14)
+            setPadding(dp(18), dp(16), dp(18), dp(28))
             setBackgroundColor(NAVY)
         }
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setBackgroundColor(NAVY)
+        }
+        pageScroll.addView(root, ScrollView.LayoutParams(-1, -2))
 
         val brand = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         brand.addView(TextView(this).apply {
@@ -127,10 +133,8 @@ class MainActivity : Activity() {
         status = TextView(this).apply { text = "Inapakia public catalogue..."; textSize = 12f; setTextColor(YELLOW); setPadding(2, 4, 2, 8) }
         root.addView(status, matchWrap())
 
-        val scroll = ScrollView(this).apply { isFillViewport = true }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(list)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(list, matchWrap())
 
         val settings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         apiInput = EditText(this).apply {
@@ -155,7 +159,7 @@ class MainActivity : Activity() {
             setOnClickListener { showAdminDialog() }
         }, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(7) })
         root.addView(settings, matchWrap())
-        setContentView(root)
+        setContentView(pageScroll)
         if (!apiInput.text.isNullOrBlank()) fetchMedia(apiInput.text.toString().trim())
     }
 
